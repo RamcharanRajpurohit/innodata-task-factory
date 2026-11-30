@@ -1,0 +1,7 @@
+[
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_default",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_enabled",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_multiple_flags",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_arguments_unaffected",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_hidden_options"
+]

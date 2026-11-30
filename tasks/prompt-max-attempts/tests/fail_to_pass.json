@@ -1,0 +1,6 @@
+[
+ "tests/test_feature_prompt_max_attempts.py::test_prompt_max_attempts_success",
+ "tests/test_feature_prompt_max_attempts.py::test_prompt_max_attempts_exhausted",
+ "tests/test_feature_prompt_max_attempts.py::test_prompt_max_attempts_confirmation_failure",
+ "tests/test_feature_prompt_max_attempts.py::test_prompt_unlimited_attempts"
+]

@@ -12,6 +12,13 @@ def fill(text, **values):
     return text
 
 
+def plain(text: str) -> str:
+    """A model sometimes escapes its newlines twice, so the Markdown arrives as one line with literal \\n in it."""
+    if "\n" not in text.strip() and "\\n" in text:
+        text = text.encode().decode("unicode_escape").encode("latin-1").decode("utf-8")
+    return text
+
+
 def write_task(out_dir: Path, spec: dict, repo: dict, pass_to_pass: list[str], fail_to_pass: list[str]) -> Path:
     """spec: slug, title, instruction, patch, test_path, test_code, keywords, difficulty.
     repo: url, base_commit, base_ref, license."""
@@ -23,7 +30,7 @@ def write_task(out_dir: Path, spec: dict, repo: dict, pass_to_pass: list[str], f
     (task / "tests").mkdir()
     test_name = Path(spec["test_path"]).name
 
-    (task / "instruction.md").write_text(spec["instruction"].strip() + "\n")
+    (task / "instruction.md").write_text(plain(spec["instruction"]).strip() + "\n")
     (task / "environment" / "Dockerfile").write_text(fill((TEMPLATES / "Dockerfile").read_text(), base_commit=repo["base_commit"]))
     (task / "solution" / "solution.patch").write_text(spec["patch"] if spec["patch"].endswith("\n") else spec["patch"] + "\n")
     shutil.copy(TEMPLATES / "solve.sh", task / "solution" / "solve.sh")

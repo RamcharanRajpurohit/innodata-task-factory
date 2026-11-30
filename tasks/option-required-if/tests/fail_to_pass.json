@@ -1,0 +1,7 @@
+[
+ "tests/test_feature_option_required_if.py::test_required_if_basic",
+ "tests/test_feature_option_required_if.py::test_required_if_option_flag_reference",
+ "tests/test_feature_option_required_if.py::test_required_if_multiple_conditions",
+ "tests/test_feature_option_required_if.py::test_required_if_empty_value_ignored",
+ "tests/test_feature_option_required_if.py::test_required_if_optional_when_condition_absent"
+]

@@ -1,0 +1,7 @@
+[
+ "tests/test_feature_result_assertion_helpers.py::test_result_assert_success_pass",
+ "tests/test_feature_result_assertion_helpers.py::test_result_assert_success_fail",
+ "tests/test_feature_result_assertion_helpers.py::test_result_assert_exit_code",
+ "tests/test_feature_result_assertion_helpers.py::test_result_assert_output",
+ "tests/test_feature_result_assertion_helpers.py::test_result_method_chaining"
+]

@@ -1,0 +1,47 @@
+diff --git a/src/click/testing.py b/src/click/testing.py
+index 58696e9..94521c2 100644
+--- a/src/click/testing.py
++++ b/src/click/testing.py
+@@ -313,6 +313,42 @@ class Result:
+         exc_str = repr(self.exception) if self.exception else "okay"
+         return f"<{type(self).__name__} {exc_str}>"
+ 
++    def assert_success(self) -> Result:
++        """Asserts that the command exited with a status code of 0.
++
++        .. versionadded:: 8.5.1
++        """
++        return self.assert_exit_code(0)
++
++    def assert_exit_code(self, code: int) -> Result:
++        """Asserts that the command exited with the expected status code.
++
++        .. versionadded:: 8.5.1
++        """
++        if self.exit_code != code:
++            raise AssertionError(
++                f"Expected exit code {code}, got {self.exit_code}.\n"
++                f"stdout:\n{self.stdout!r}\n"
++                f"stderr:\n{self.stderr!r}\n"
++                f"exception:\n{self.exception!r}"
++            )
++        return self
++
++    def assert_output(self, substring: str) -> Result:
++        """Asserts that the given substring is present in the output.
++
++        .. versionadded:: 8.5.1
++        """
++        if substring not in self.output:
++            raise AssertionError(
++                f"Expected substring {substring!r} not found in output.\n"
++                f"output:\n{self.output!r}\n"
++                f"stdout:\n{self.stdout!r}\n"
++                f"stderr:\n{self.stderr!r}\n"
++                f"exception:\n{self.exception!r}"
++            )
++        return self
++
+ 
+ class CliRunner:
+     """The CLI runner provides functionality to invoke a Click command line

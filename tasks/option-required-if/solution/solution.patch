@@ -1,0 +1,61 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..7858158 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -60,6 +60,17 @@ V = t.TypeVar("V")
+ _HELP_OPTION_STORAGE_NAME = "_click_default_help"
+ 
+ 
++def _resolve_param_name(cmd: Command, ctx: Context, ref: str) -> str:
++    ref_stripped = ref.lstrip("-").replace("-", "_")
++    for p in cmd.get_params(ctx):
++        if p.name == ref or p.name == ref_stripped:
++            return p.name
++        for opt in (*p.opts, *p.secondary_opts):
++            if opt == ref or opt.lstrip("-").replace("-", "_") == ref_stripped:
++                return p.name
++    return ref
++
++
+ def _complete_visible_commands(
+     ctx: Context, incomplete: str
+ ) -> cabc.Iterator[tuple[str, Command]]:
+@@ -1374,6 +1385,20 @@ class Command:
+         for param in iter_params_for_processing(param_order, self.get_params(ctx)):
+             _, args = param.handle_parse_result(ctx, opts, args)
+ 
++        for param in self.get_params(ctx):
++            if isinstance(param, Option) and param.required_if:
++                if param.value_is_missing(ctx.params.get(param.name, UNSET)):
++                    for ref in param.required_if:
++                        real_name = _resolve_param_name(self, ctx, ref)
++                        ref_val = ctx.params.get(real_name, UNSET)
++                        if (
++                            ref_val is not UNSET
++                            and ref_val is not None
++                            and ref_val != ""
++                            and (not isinstance(ref_val, (tuple, list, dict, set)) or len(ref_val) > 0)
++                        ):
++                            raise MissingParameter(ctx=ctx, param=param)
++
+         # We now have all parameters' values into `ctx.params`, but the data may contain
+         # the `UNSET` sentinel.
+         # Convert `UNSET` to `None` to ensure that the user doesn't see `UNSET`.
+@@ -2999,8 +3024,17 @@ class Option(Parameter):
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        required_if: str | cabc.Sequence[str] | None = None,
+         **attrs: t.Any,
+     ) -> None:
++        if isinstance(required_if, str):
++            required_if = [required_if]
++        elif required_if is not None:
++            required_if = list(required_if)
++        else:
++            required_if = []
++        self.required_if = required_if
++
+         super().__init__(
+             param_decls,
+             type=type,
