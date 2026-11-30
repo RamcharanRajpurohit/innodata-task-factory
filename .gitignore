@@ -1,0 +1,7 @@
+.venv/
+repos/
+runs/*/harbor/
+scratch/
+__pycache__/
+*.pyc
+.env

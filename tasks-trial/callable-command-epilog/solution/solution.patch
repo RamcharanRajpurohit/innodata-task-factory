@@ -1,0 +1,46 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..a6f9f51 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1024,7 +1024,7 @@ class Command:
+     callback: t.Callable[..., t.Any] | None
+     params: list[Parameter]
+     help: str | None
+-    epilog: str | None
++    epilog: str | t.Callable[[Context], str | None] | None
+     options_metavar: str | None
+     short_help: str | None
+     add_help_option: bool
+@@ -1040,7 +1040,7 @@ class Command:
+         callback: t.Callable[..., t.Any] | None = None,
+         params: list[Parameter] | None = None,
+         help: str | None = None,
+-        epilog: str | None = None,
++        epilog: str | t.Callable[[Context], str | None] | None = None,
+         short_help: str | None = None,
+         options_metavar: str | None = "[OPTIONS]",
+         add_help_option: bool = True,
+@@ -1320,12 +1320,18 @@ class Command:
+ 
+     def format_epilog(self, ctx: Context, formatter: HelpFormatter) -> None:
+         """Writes the epilog into the formatter if it exists."""
+-        if self.epilog:
+-            epilog = inspect.cleandoc(self.epilog)
+-            formatter.write_paragraph()
++        if self.epilog is not None:
++            if callable(self.epilog):
++                epilog_str = self.epilog(ctx)
++            else:
++                epilog_str = self.epilog
+ 
+-            with formatter.indentation():
+-                formatter.write_text(epilog)
++            if epilog_str:
++                epilog_str = inspect.cleandoc(epilog_str)
++                formatter.write_paragraph()
++
++                with formatter.indentation():
++                    formatter.write_text(epilog_str)
+ 
+     def make_context(
+         self,

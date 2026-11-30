@@ -1,0 +1,42 @@
+[
+  {
+    "slug": "path-executable-type",
+    "title": "Add executable validation to click.Path",
+    "kind": "a new ParamType or a change to type conversion",
+    "files": [
+      "src/click/types.py"
+    ],
+    "test_reference": "tests/test_types/test_Path.py",
+    "new_names": [
+      "executable"
+    ],
+    "behaviour": "The click.Path parameter type accepts a new executable: bool = False argument in its constructor. When executable=True, type conversion validates that the resolved path exists and has executable permissions for the current user. Permission checking uses Python's os.access utility with the os.X_OK flag. If the path is not executable, conversion fails and raises a BadParameter error with a clear explanation. When executable=False, the default behavior is maintained and execution permissions are not checked. This allows CLI authors to ensure path arguments or options point to valid executable binaries or scripts without writing manual validation code.",
+    "why": "Users frequently need to accept paths to executable scripts or tools in CLI commands and currently must write custom validation logic to verify execution permissions."
+  },
+  {
+    "slug": "callable-command-epilog",
+    "title": "Support callables for command epilog help text",
+    "kind": "a change to generated output: help text, usage or formatting",
+    "files": [
+      "src/click/core.py"
+    ],
+    "test_reference": "tests/test_commands.py",
+    "new_names": [],
+    "behaviour": "The epilog parameter on Command and its subclasses now accepts a callable t.Callable[[Context], str] in addition to a static string. When generating help text via format_epilog, if epilog is callable, Click invokes it with the current execution context object. The string returned by the callable is then rendered as the epilog section of the help output. If the callable returns None or an empty string, the epilog section is omitted entirely. Static string epilogs continue to function identically to previous releases without any modifications. This enables CLI tools to present dynamic epilog messages reflecting runtime state or environment status.",
+    "why": "CLI applications often need dynamic epilog content that depends on runtime context state, environment variables, or availability of external tools, which static strings cannot provide."
+  },
+  {
+    "slug": "prompt-timeout-default",
+    "title": "Add timeout support to termui prompt",
+    "kind": "a new behaviour for environment variables, defaults or prompts",
+    "files": [
+      "src/click/termui.py"
+    ],
+    "test_reference": "tests/test_utils/test_prompt.py",
+    "new_names": [
+      "timeout"
+    ],
+    "behaviour": "The click.prompt() function accepts a new timeout: float | None = None parameter specifying a maximum duration in seconds to wait for user input. If the user fails to provide input before the timeout expires, prompt() automatically falls back to returning the configured default value. If no default value is provided when a timeout occurs, a BadParameter or runtime error is raised. When timeout is None (the default), prompt() waits indefinitely for user input as before. This feature prevents scripts from hanging indefinitely in semi-automated environments where an interactive prompt is unexpectedly reached.",
+    "why": "Automated scripts and batch jobs can hang indefinitely waiting for interactive prompts when run without a TTY or user presence, and a timeout mechanism allows graceful fallback to defaults."
+  }
+]

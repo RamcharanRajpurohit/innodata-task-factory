@@ -1,0 +1,12 @@
+{
+    "jobs_dir": "runs/sample-oracle",
+    "environment": {
+        "type": "docker",
+        "delete": false
+    },
+    "tasks": [
+        {
+            "path": "samples/sample-hr"
+        }
+    ]
+}

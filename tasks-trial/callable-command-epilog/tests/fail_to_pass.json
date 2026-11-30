@@ -1,0 +1,7 @@
+[
+ "tests/test_feature_callable_command_epilog.py::test_callable_epilog_simple",
+ "tests/test_feature_callable_command_epilog.py::test_callable_epilog_returns_none",
+ "tests/test_feature_callable_command_epilog.py::test_callable_epilog_returns_empty_string",
+ "tests/test_feature_callable_command_epilog.py::test_callable_epilog_accesses_obj",
+ "tests/test_feature_callable_command_epilog.py::test_callable_epilog_cleandoc"
+]

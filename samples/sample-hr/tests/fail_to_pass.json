@@ -1,0 +1,8 @@
+[
+ "tests/test_hr.py::test_hr_uses_given_width",
+ "tests/test_hr.py::test_hr_custom_char",
+ "tests/test_hr.py::test_hr_to_stderr",
+ "tests/test_hr.py::test_hr_rejects_bad_char[]",
+ "tests/test_hr.py::test_hr_rejects_bad_char[ab]",
+ "tests/test_hr.py::test_hr_rejects_negative_width"
+]
