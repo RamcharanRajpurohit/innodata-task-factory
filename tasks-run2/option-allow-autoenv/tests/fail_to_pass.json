@@ -1,0 +1,7 @@
+[
+ "tests/test_feature_option_allow_autoenv.py::test_allow_autoenv_false",
+ "tests/test_feature_option_allow_autoenv.py::test_allow_autoenv_true",
+ "tests/test_feature_option_allow_autoenv.py::test_allow_autoenv_false_with_explicit_envvar",
+ "tests/test_feature_option_allow_autoenv.py::test_allow_autoenv_help_text",
+ "tests/test_feature_option_allow_autoenv.py::test_allow_autoenv_bool_flag"
+]

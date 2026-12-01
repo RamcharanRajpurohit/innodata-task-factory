@@ -32,6 +32,30 @@ To check one task by hand:
 .venv/bin/harbor run -p tasks/<task> -a oracle -k 1 -o out/oracle --no-delete -y   # reward 1.0
 ```
 
+## Results
+
+| | |
+|---|---|
+| Starting commit | click 8.5.1, `cf19179e8e2fd54c601378cec9e0d21bb12b6fb1`, 2,434 existing tests pass |
+| Tasks in `tasks/` (first full run) | 5 kept from 7 ideas, 24 new tests, mutants caught 22 / 28 |
+| Harbor checks | 10 / 10 as expected: `nop` 0.0 and `oracle` 1.0 on all 5 tasks |
+| Model use | 15 calls for the whole run, on a free Gemini key |
+
+Full details, the design decisions, assumptions, models, variation strategy and every failure case are in **[docs/TECHNICAL.md](docs/TECHNICAL.md)**.
+
+## Evidence
+
+```
+evidence/
+  run-20261130/        first full run: factory.log, ideas.json, report.json (every attempt, problem and model call)
+  harbor/              harbor run -a nop and -a oracle logs for every task in tasks/
+  RUN2/                 second full run, recorded for the demo video (with mutant patches and Harbor results)
+```
+
+`python3 scripts/summary.py evidence/run-20261130/report.json` prints a run as a table.
+
+Demo video: VIDEO_LINK
+
 ## What a task contains
 
 ```

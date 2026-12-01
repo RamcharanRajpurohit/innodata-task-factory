@@ -1,0 +1,64 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index e4b6b57..1e6ec8c 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -2926,10 +2926,10 @@ class Option(Parameter):
+                      in how it works but supports arbitrary number of
+                      arguments.
+     :param count: this flag makes an option increment an integer.
+-    :param allow_from_autoenv: if this is enabled then the value of this
+-                               parameter will be pulled from an environment
+-                               variable in case a prefix is defined on the
+-                               context.
++    :param allow_autoenv: if this is enabled then the value of this
++                          parameter will be pulled from an environment
++                          variable in case a prefix is defined on the
++                          context.
+     :param help: the help string.
+     :param hidden: hide this option from help outputs.
+     :param attrs: Other command arguments described in :class:`Parameter`.
+@@ -2975,7 +2975,7 @@ class Option(Parameter):
+     default: t.Any | t.Callable[[], t.Any] | None
+ 
+     count: bool
+-    allow_from_autoenv: bool
++    allow_autoenv: bool
+     show_default: bool | str | None
+     show_choices: bool
+     show_envvar: bool
+@@ -2992,7 +2992,7 @@ class Option(Parameter):
+         flag_value: t.Any = UNSET,
+         multiple: bool = False,
+         count: bool = False,
+-        allow_from_autoenv: bool = True,
++        allow_autoenv: bool = True,
+         type: types.ParamType[t.Any] | t.Any | None = None,
+         help: str | None = None,
+         hidden: bool = False,
+@@ -3049,7 +3049,7 @@ class Option(Parameter):
+         if count and self.default is UNSET:
+             self.default = 0
+ 
+-        self.allow_from_autoenv = allow_from_autoenv
++        self.allow_autoenv = allow_autoenv
+         self.show_default = show_default
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
+@@ -3427,7 +3427,7 @@ class Option(Parameter):
+             envvar = self.envvar
+ 
+             if not envvar and (
+-                self.allow_from_autoenv
++                self.allow_autoenv
+                 and ctx.auto_envvar_prefix is not None
+                 and self.name
+             ):
+@@ -3567,7 +3567,7 @@ class Option(Parameter):
+         if rv is not None:
+             return rv
+ 
+-        if self.allow_from_autoenv and ctx.auto_envvar_prefix is not None and self.name:
++        if self.allow_autoenv and ctx.auto_envvar_prefix is not None and self.name:
+             envvar = f"{ctx.auto_envvar_prefix}_{self.name.upper()}"
+             rv = os.environ.get(envvar)
+ 

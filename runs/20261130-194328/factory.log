@@ -1,7 +1,0 @@
-3 ideas: path-executable-type; callable-command-epilog; prompt-timeout-default
-- path-executable-type (a new ParamType or a change to type conversion)
-  rejected path-executable-type: already upstream (executable)
-- callable-command-epilog (a change to generated output: help text, usage or formatting)
-  callable-command-epilog attempt 1: tests=6 nop_ok=False oracle_ok=False
-  callable-command-epilog attempt 2: tests=5 nop_ok=True oracle_ok=True
-  built callable-command-epilog: 5 tests, 20 changed lines, mutants killed 2/4

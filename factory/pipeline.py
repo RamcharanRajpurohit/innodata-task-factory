@@ -183,6 +183,9 @@ Produce:
             self.report["rejected"].append({"slug": slug, "reason": "did not pass the checks", "history": history})
             return None
         mutants = self.mutants(spec["edits"])
+        (self.run_dir / "mutants" / slug).mkdir(parents=True, exist_ok=True)
+        for i, m in enumerate(mutants):
+            (self.run_dir / "mutants" / slug / f"m{i:02d}.patch").write_text(m)
         mutated = check.run(self.image, test_path, spec["test_code"], patch, mutants) if mutants else {"mutants": []}
         killed = sum("killed" in m for m in mutated["mutants"])
         tried = sum(("killed" in m) or ("survived" in m) for m in mutated["mutants"])

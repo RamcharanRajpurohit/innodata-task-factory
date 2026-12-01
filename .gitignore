@@ -1,7 +1,11 @@
-.venv/
-repos/
-runs/*/harbor/
-scratch/
-__pycache__/
-*.pyc
 .env
+*.pyc
+__pycache__/
+repos/
+runs/
+runs/h/
+runs/*/harbor/
+samples/
+scratch/
+tasks-trial/
+.venv/
