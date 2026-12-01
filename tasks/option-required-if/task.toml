@@ -32,3 +32,13 @@ network_mode = "public"
 build_timeout_sec = 900.0
 os = "linux"
 mcp_servers = []
+
+[metadata.quality]
+blind_solve = "failed"
+blind_solve_attempts = 1
+instruction_revised_by_critic = false
+mutants_caught = "9/13"
+mutants_caught_before_strengthening = "9/13"
+clarity = 0
+test_fairness = 0
+effort = "15 min - 1 hour"

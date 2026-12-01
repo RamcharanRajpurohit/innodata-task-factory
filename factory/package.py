@@ -35,7 +35,7 @@ def write_task(out_dir: Path, spec: dict, repo: dict, pass_to_pass: list[str], f
     (task / "solution" / "solution.patch").write_text(spec["patch"] if spec["patch"].endswith("\n") else spec["patch"] + "\n")
     shutil.copy(TEMPLATES / "solve.sh", task / "solution" / "solve.sh")
     (task / "tests" / test_name).write_text(spec["test_code"])
-    (task / "tests" / "test.sh").write_text(fill((TEMPLATES / "test.sh").read_text(), test_name=test_name, test_path=spec["test_path"]))
+    (task / "tests" / "test.sh").write_text(fill((TEMPLATES / "test.sh").read_text(), test_name=test_name, test_path=spec["test_path"], base_commit=repo["base_commit"]))
     shutil.copy(TEMPLATES / "reward.py", task / "tests" / "reward.py")
     (task / "tests" / "fail_to_pass.json").write_text(json.dumps(fail_to_pass, indent=1) + "\n")
     (task / "tests" / "pass_to_pass.json").write_text(json.dumps(pass_to_pass, indent=1) + "\n")
@@ -49,4 +49,8 @@ def write_task(out_dir: Path, spec: dict, repo: dict, pass_to_pass: list[str], f
         repo_url=repo["url"], base_commit=repo["base_commit"], base_ref=repo["base_ref"], license=repo["license"],
         difficulty=spec.get("difficulty", "medium"),
     ))
+    if spec.get("quality"):  # the Tribunal's findings, see factory/tribunal.py
+        lines = [f"{k} = {json.dumps(v)}" for k, v in spec["quality"].items()]
+        with open(task / "task.toml", "a") as f:
+            f.write("\n[metadata.quality]\n" + "\n".join(lines) + "\n")
     return task

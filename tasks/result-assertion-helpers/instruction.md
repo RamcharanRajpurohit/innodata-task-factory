@@ -12,7 +12,7 @@ The `Result` class in `click.testing` gains three new public helper methods:
 
 ## Required Behaviour
 1. **Method Chaining**: All three methods return the `Result` instance itself (`self`) when assertions pass, allowing method chaining (e.g. `result.assert_success().assert_output("hello")`).
-2. **Clear Failure Messages**: When an assertion fails, an `AssertionError` is raised with a clear message showing the relevant details (expected vs actual exit code, output, stdout, stderr, and any exception info).
+2. **Clear Failure Messages**: When an assertion fails, an `AssertionError` is raised with a clear message. Exit code assertions must include the text "Expected exit code {expected}, got {actual}". Output assertions must include the text "Expected substring". Furthermore, failure messages must explicitly include fields labeled `stdout:`, `stderr:`, and `exception:` alongside any relevant exception or output details.
 3. **Edge Cases**: Edge cases such as empty output, empty stderr, or unexpected exceptions are formatted cleanly and robustly without raising formatting errors.
 
 ## Example

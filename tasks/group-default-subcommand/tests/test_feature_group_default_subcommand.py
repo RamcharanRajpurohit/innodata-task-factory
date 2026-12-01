@@ -1,4 +1,5 @@
 import click
+import pytest
 
 
 def test_default_subcommand_basic(runner):
@@ -78,3 +79,37 @@ def test_default_subcommand_missing_added_later(runner):
     result = runner.invoke(cli, [])
     assert not result.exception
     assert result.output == "later ran\n"
+
+
+def test_default_subcommand_passed_in_init(runner):
+    @click.command()
+    def run():
+        click.echo("init run")
+
+    cli = click.Group(commands={"run": run}, default_subcommand="run")
+    result = runner.invoke(cli, [])
+    assert not result.exception
+    assert result.output == "init run\n"
+
+
+def test_nonexistent_default_subcommand_in_init_raises_usage_error():
+    @click.command()
+    def run():
+        pass
+
+    with pytest.raises(click.UsageError):
+        click.Group(commands={"run": run}, default_subcommand="nonexistent")
+
+
+def test_default_subcommand_with_invoke_without_command(runner):
+    @click.group(default_subcommand="run", invoke_without_command=True)
+    def cli():
+        click.echo("group invoked")
+
+    @cli.command()
+    def run():
+        click.echo("run default")
+
+    result = runner.invoke(cli, [])
+    assert not result.exception
+    assert result.output == "group invoked\n"

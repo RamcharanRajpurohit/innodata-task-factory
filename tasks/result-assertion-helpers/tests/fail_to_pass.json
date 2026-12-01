@@ -3,5 +3,8 @@
  "tests/test_feature_result_assertion_helpers.py::test_result_assert_success_fail",
  "tests/test_feature_result_assertion_helpers.py::test_result_assert_exit_code",
  "tests/test_feature_result_assertion_helpers.py::test_result_assert_output",
- "tests/test_feature_result_assertion_helpers.py::test_result_method_chaining"
+ "tests/test_feature_result_assertion_helpers.py::test_result_method_chaining",
+ "tests/test_feature_result_assertion_helpers.py::test_result_assert_output_not_found_message",
+ "tests/test_feature_result_assertion_helpers.py::test_result_assert_output_checks_combined_output",
+ "tests/test_feature_result_assertion_helpers.py::test_result_assertion_failure_includes_full_details"
 ]

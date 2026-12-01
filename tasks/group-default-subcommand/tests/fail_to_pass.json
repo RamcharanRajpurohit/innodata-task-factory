@@ -3,5 +3,8 @@
  "tests/test_feature_group_default_subcommand.py::test_default_subcommand_with_args_and_options",
  "tests/test_feature_group_default_subcommand.py::test_explicit_subcommand_takes_precedence",
  "tests/test_feature_group_default_subcommand.py::test_nonexistent_default_subcommand_raises_usage_error",
- "tests/test_feature_group_default_subcommand.py::test_default_subcommand_missing_added_later"
+ "tests/test_feature_group_default_subcommand.py::test_default_subcommand_missing_added_later",
+ "tests/test_feature_group_default_subcommand.py::test_default_subcommand_passed_in_init",
+ "tests/test_feature_group_default_subcommand.py::test_nonexistent_default_subcommand_in_init_raises_usage_error",
+ "tests/test_feature_group_default_subcommand.py::test_default_subcommand_with_invoke_without_command"
 ]

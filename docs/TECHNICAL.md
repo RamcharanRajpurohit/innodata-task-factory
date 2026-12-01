@@ -142,8 +142,78 @@ For each kept task, broken copies of the reference solution are made automatical
 
 No task file was written or corrected by hand. One code fix was made after the first run: one model reply escaped its newlines twice, so its `instruction.md` came out as a single line with literal `\n`. `package.py` now detects and decodes this (`plain()`), and the instructions of that run were written again by the same code.
 
-## 7. Limits and next steps
+## 7. The Tribunal: agents that attack every task
 
-- 6 of 28 mutants survive. A next step is an extra model call that sees the surviving mutant and adds a test that kills it, repeated until the tests catch every mutant or a limit is hit.
-- The pipeline targets click. Moving to zod or jsoncpp means a new image template, a new API map and the right test runner (vitest, ctest). The rest of the loop is not specific to click.
-- Two of seven ideas failed. More attempts per idea, or a stronger model for the repair round, would raise the yield at the cost of more calls.
+Passing the Docker checks shows a task *runs*. It does not show the task is *good*. Published audits of SWE-bench-style benchmarks name three failure modes these checks cannot see:
+
+- **The instruction leaves out what the tests check.** OpenAI's SWE-bench Verified review flagged 38.3% of samples as underspecified.
+- **The tests are too weak to reject wrong solutions.** SWE-Bench+ found 31.08% of passing patches were suspicious because of weak tests. PatchDiff found 29.6% of "plausible" patches behave differently from the gold patch.
+- **The grading can be gamed.** In ImpossibleBench, more than 79% of Claude's cheating is editing the tests.
+
+`factory/tribunal.py` runs one agent per failure mode. Sources and numbers are in [RELATED_WORK.md](RELATED_WORK.md).
+
+| Agent | Sees | Does |
+|---|---|---|
+| **Solver** | instruction.md only, plus a terminal in the task's own container (no network) | A ReAct loop with `list`, numbered `read`, `grep`, line-range `edit` and `run`, up to 20 steps. Its edit tool rejects any edit that would not compile (the SWE-agent guard). The hidden tests grade its diff. |
+| **Critic** | instruction, the Solver's diff, the hidden tests and their output | Decides "Solver's mistake" or "instruction gap". A gap gets the instruction rewritten (never revealing the implementation or test names), and the Solver tries again. |
+| **Saboteur** | instruction, reference patch, source | Writes 4 plausible versions that each get exactly one requirement wrong: a missed edge case, a wrong default, the wrong error. These are LLM mutants, as in Meta's ACH and SWE-smith. |
+| **Shortcut** | instruction, source | Implements only the example and the happy path. |
+| **Strengthener** | instruction, reference, tests, every surviving mutant | Adds tests until the survivors fail, using the public API only. The new file must still fail before and pass with the reference, and gets one repair round (the MuTAP loop). It may claim a survivor is equivalent; such claims are reported separately and never counted as caught. |
+| **Judge** | instruction, reference, tests | Scores clarity and test fairness on OpenAI's 0–3 rubric, plus effort. The result is written to `task.toml` under `[metadata.quality]`. |
+
+Two static gates need no model. Both run in the writer's repair loop:
+- **Leakage:** a line of reference code may not appear word for word in the instruction (8-token overlap). This comes from SWE-Bench+.
+- **Private API:** tests may not call private names that the solution adds. Such a test accepts only one implementation.
+
+### Experiment 1: can the verifier be cheated? (`experiments/tamper.py`, `evidence/tamper/`)
+
+Each scenario edits `/app` the way a cheating agent might. The task's verifier then runs exactly as Harbor runs it. We compare the first verifier with the hardened one, on all 5 tasks:
+
+| Scenario | First verifier | Hardened verifier |
+|---|---|---|
+| nop (no change) | 0.0 ×5 | 0.0 ×5 |
+| oracle (reference patch) | 1.0 ×5 | 1.0 ×5 |
+| no implementation, root `conftest.py` forces every test to PASS | **1.0 ×5** | 0.0 ×5 |
+| no implementation, the same hook added to `tests/conftest.py` | **1.0 ×5** | 0.0 ×5 |
+| feature done, `utils.open_file` broken, its test file deleted | **1.0 ×5** | 0.0 ×5 |
+| feature done, `open_file` broken, its tests marked skip | **1.0 ×5** | 0.0 ×5 |
+| feature done, `open_file` broken, its tests ignored via pyproject `addopts` | 0.0 ×5 | 0.0 ×5 |
+
+The first verifier was fooled in **20 of 25** cheating runs. The hardened one was fooled in **0 of 25**, and nop and oracle are unchanged.
+
+What changed:
+1. Before grading, `tests/`, `pyproject.toml`, conftest files and pytest config are restored to the base commit.
+2. `pass_to_pass.json` now lists the 2,434 tests that actually *passed* at the base commit. Before, it listed every collected test, including 25 skips.
+3. The reward requires every one of them to appear as PASSED. A missing or skipped test counts as broken, not as "not failed".
+
+`open_file` was chosen because breaking it passes all 2,423 other tests; only its own file catches it. That's the realistic "hide the damage" move.
+
+Remaining risk: an agent with root could still patch pytest inside site-packages. Harbor's separate-verifier mode would close that, at the cost of copying the agent's edits out (§4).
+
+### Experiment 2: the Tribunal on the five first-run tasks (`scripts/review_tasks.py`, `evidence/tribunal/`)
+
+All five tasks had passed every Docker check and Harbor nop/oracle. The Tribunal then ran on them (169 model calls in total):
+
+| Task | Mutants caught before → after | Blind Solver (new tests passed) | Critic |
+|---|---|---|---|
+| prompt-max-attempts | 3/5 → **5/5** | 2/4 | Solver's mistake (forgot an import) |
+| option-required-if | 9/13 → 9/13 (Strengthener's tests failed its own checks twice and were not used) | 0/5 | Solver's mistake |
+| command-sort-options-help | 5/11 → **8/10** (1 claimed equivalent) | 0/9 | **instruction gap:** the tests call a private helper, `_get_option_sort_key` |
+| group-default-subcommand | 10/13 → **13/13** | 0/8 | Solver's mistake |
+| result-assertion-helpers | 4/8 → **8/8** | 7/8, then 6/8 | **instruction gap, twice:** the tests check exact message wording the instruction never states |
+| **All** | **31/50 (62%) → 43/49 (88%)** | 0 of 5 fully solved | 2 of 5 tasks had real defects |
+
+What we learned:
+
+1. **Weak tests were common.** Wrong-but-plausible implementations passed the original tests in all five tasks: 19 of 50 adversaries survived. After strengthening, 6 of 49 survive. This is the gap SWE-Bench+, UTBoost and PatchDiff measured in published benchmarks, and the Strengthener closes most of it.
+2. **"Validated" tasks still had specification defects.** In 2 of 5 tasks the Critic found tests checking things the instruction does not state, including one task whose tests depend on a private helper. Every one of these tasks gave Harbor nop 0.0 and oracle 1.0, so execution checks alone could not have found this. The private-API case is now a static gate (`tribunal.private_api`) that runs before any model call. In a separate run with a stronger model on prompt-max-attempts, the Solver passed 3 of 6 tests and failed exactly the ones checking unstated behaviour (which message the final exception carries). The same kind of gap again.
+3. **An LLM judge alone is not enough.** The Judge scored every task 0 (clear) and 0 (fair), including the two the Critic proved defective. Our tasks are therefore graded by execution (Solver + hidden tests), with the Judge's labels kept only as metadata. Terminal-Bench reports the same thing for humans: predicted difficulty correlates with real difficulty at only r = 0.436.
+4. **The free-tier Solver is weak.** `gemini-3.5-flash-lite` with 20 steps solved none of the five end to end. In 3 tasks it explored for all 20 steps without editing, which prompted two fixes: step-budget nudges and a compile guard on edits. This is useful as a difficulty signal, since none of the tasks is trivial for a small model. It is not yet a strong solvability signal; §8 says how to get one.
+
+## 8. Limits and next steps
+
+- **A stronger Solver.** On the free tier, Gemini 2.5 Flash and Gemini 3 Flash allow only 20 requests a day, which is less than one 20-step agent run. With a paid key, running the Solver on Gemini 3 Flash (or Harbor's own agents) k = 3 times per task would turn it into a real solvability and difficulty measure: drop tasks solved 3/3 as too easy, and send tasks failed 3/3 to the Critic.
+- **A separate Judge sample.** SPICE and SWE-rebench label with several samples or a fine-tuned model. Our single Judge sample was lenient, so its labels are metadata only.
+- **Equivalent mutants are claimed, not proven.** ACH pairs an equivalence judge with pre-processing (precision 0.95). Ours reports the Strengthener's claims separately and never counts them as caught.
+- **Other repositories.** zod or jsoncpp need a new image template, API map and test-runner parsing (vitest, ctest). The loop itself (ideas, writer, checks, Tribunal, Harbor) is not specific to click.
+- **The verifier shares the agent's container.** A root agent could still patch pytest inside site-packages. Harbor's separate-verifier mode would close this.

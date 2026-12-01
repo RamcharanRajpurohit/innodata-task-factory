@@ -1,5 +1,6 @@
 """python -m factory: build N Harbor feature tasks from pallets/click, check them, and write a report."""
 import argparse
+import re
 import json
 import subprocess
 import time
@@ -24,14 +25,15 @@ def base_image(commit: str, image: str):
 
 
 def existing_tests(image: str, ref: str) -> Path:
-    cache = Path(__file__).parent / "cache" / f"click-{ref}-tests.txt"
+    """Runs the repository's own suite at the starting commit. It must pass; the tests that PASSED
+    (not skipped) become pass_to_pass for every task."""
+    cache = Path(__file__).parent / "cache" / f"click-{ref}-passed.txt"
     if not cache.exists():
+        suite = sh("docker", "run", "--rm", "--network", "none", image, "python", "-m", "pytest", "-p", "no:cacheprovider", "-q", "-rA", "tests")
+        if suite.returncode:
+            raise SystemExit("the repository's own tests fail at this commit; choose another commit:\n" + suite.stdout[-1500:])
         cache.parent.mkdir(exist_ok=True)
-        out = sh("docker", "run", "--rm", image, "python", "-m", "pytest", "-p", "no:cacheprovider", "--collect-only", "-q", "tests").stdout
-        cache.write_text("\n".join(line for line in out.splitlines() if "::" in line) + "\n")
-    suite = sh("docker", "run", "--rm", "--network", "none", image, "python", "-m", "pytest", "-p", "no:cacheprovider", "-q", "tests")
-    if suite.returncode:
-        raise SystemExit("the repository's own tests fail at this commit; choose another commit:\n" + suite.stdout[-1500:])
+        cache.write_text("\n".join(sorted(set(re.findall(r"^PASSED (.+?) *$", suite.stdout, re.M)))) + "\n")
     return cache
 
 
@@ -50,6 +52,8 @@ def main():
     ap.add_argument("--ref", default="8.5.1", help="name of the starting commit, for the record")
     ap.add_argument("--n", type=int, default=5, help="number of tasks to produce")
     ap.add_argument("--out", default=str(ROOT / "tasks"), help="where the task folders go")
+    ap.add_argument("--no-tribunal", action="store_true", help="skip the Tribunal (blind solver, adversaries, strengthener, judge)")
+    ap.add_argument("--solver-steps", type=int, default=20, help="tool calls the blind solver may make per attempt")
     ap.add_argument("--harbor", action="store_true", help="also run Harbor's nop and oracle checks on every task (needs docker compose)")
     a = ap.parse_args()
 
@@ -61,7 +65,7 @@ def main():
     image = f"factory-click:{a.commit[:12]}"
     print(f"base image {image}"); base_image(a.commit, image)
     existing_tests(image, a.ref)
-    factory = Factory(repo, Path(a.out), run_dir, a.commit, a.ref, image)
+    factory = Factory(repo, Path(a.out), run_dir, a.commit, a.ref, image, tribunal=not a.no_tribunal, solver_steps=a.solver_steps)
     report = factory.run(a.n)
     if a.harbor:
         for task in report["tasks"]:

@@ -1,0 +1,538 @@
+{
+  "before": {
+    "instruction": "# Feature: Add `required_if` Parameter to `Option`\n\n## Motivation\nCLI tools often require certain flags or options only when specific parent flags, configuration switches, or interdependent options are supplied. The `required_if` constraint allows developers to declaratively enforce that an option becomes mandatory whenever one or more conditioning parameters are present and non-empty.\n\n## Public Interface\n\n- **`click.Option`**: Accepts a new parameter `required_if`.\n  - `required_if`: `str | cabc.Sequence[str] | None = None`\n    Representing another parameter name, option flag, or sequence of parameter names that conditionally require this option.\n\n## Required Behaviour\n\n1. **Conditional Requirement**: During argument processing and validation in `Command.parse_args()`, if an option with `required_if` is missing, Click checks whether any of the referenced parameters are present and non-empty.\n2. **Resolution of References**: Referenced parameter names may be specified as internal storage names (e.g., `foo`) or option flags (e.g., `--foo`, `-f`).\n3. **Present and Non-Emptiness Check**: A conditioning parameter is considered present and non-empty if its parsed value in `ctx.params` is not `UNSET`, not `None`, not an empty string (`\"\"`), and not an empty collection (`()`, `[]`, `{}`).\n4. **Error Raising**: If any referenced condition parameter is present and non-empty while the target option is missing, Click raises a `MissingParameter` error pointing to the dependent option.\n5. **Optional Fallback**: If none of the conditioning parameters are present or non-empty, the target option remains optional and no error is raised.\n6. **Multiple Conditions**: When `required_if` specifies multiple parameters (as a sequence or list), missing the dependent option when *any* of the conditions are met triggers a `MissingParameter` error.\n\n## Example\n\n```python\nimport click\n\n@click.command()\n@click.option(\"--mode\")\n@click.option(\"--output\", required_if=\"mode\")\ndef cli(mode, output):\n    pass\n```\n\nInvoking `cli --mode json` without `--output` raises a `MissingParameter` error.\n",
+    "patch": "diff --git a/src/click/core.py b/src/click/core.py\nindex e4b6b57..7858158 100644\n--- a/src/click/core.py\n+++ b/src/click/core.py\n@@ -60,6 +60,17 @@ V = t.TypeVar(\"V\")\n _HELP_OPTION_STORAGE_NAME = \"_click_default_help\"\n \n \n+def _resolve_param_name(cmd: Command, ctx: Context, ref: str) -> str:\n+    ref_stripped = ref.lstrip(\"-\").replace(\"-\", \"_\")\n+    for p in cmd.get_params(ctx):\n+        if p.name == ref or p.name == ref_stripped:\n+            return p.name\n+        for opt in (*p.opts, *p.secondary_opts):\n+            if opt == ref or opt.lstrip(\"-\").replace(\"-\", \"_\") == ref_stripped:\n+                return p.name\n+    return ref\n+\n+\n def _complete_visible_commands(\n     ctx: Context, incomplete: str\n ) -> cabc.Iterator[tuple[str, Command]]:\n@@ -1374,6 +1385,20 @@ class Command:\n         for param in iter_params_for_processing(param_order, self.get_params(ctx)):\n             _, args = param.handle_parse_result(ctx, opts, args)\n \n+        for param in self.get_params(ctx):\n+            if isinstance(param, Option) and param.required_if:\n+                if param.value_is_missing(ctx.params.get(param.name, UNSET)):\n+                    for ref in param.required_if:\n+                        real_name = _resolve_param_name(self, ctx, ref)\n+                        ref_val = ctx.params.get(real_name, UNSET)\n+                        if (\n+                            ref_val is not UNSET\n+                            and ref_val is not None\n+                            and ref_val != \"\"\n+                            and (not isinstance(ref_val, (tuple, list, dict, set)) or len(ref_val) > 0)\n+                        ):\n+                            raise MissingParameter(ctx=ctx, param=param)\n+\n         # We now have all parameters' values into `ctx.params`, but the data may contain\n         # the `UNSET` sentinel.\n         # Convert `UNSET` to `None` to ensure that the user doesn't see `UNSET`.\n@@ -2999,8 +3024,17 @@ class Option(Parameter):\n         show_choices: bool = True,\n         show_envvar: bool = False,\n         deprecated: bool | str = False,\n+        required_if: str | cabc.Sequence[str] | None = None,\n         **attrs: t.Any,\n     ) -> None:\n+        if isinstance(required_if, str):\n+            required_if = [required_if]\n+        elif required_if is not None:\n+            required_if = list(required_if)\n+        else:\n+            required_if = []\n+        self.required_if = required_if\n+\n         super().__init__(\n             param_decls,\n             type=type,\n",
+    "test_code": "import pytest\nimport click\n\n\ndef test_required_if_basic(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--bar\", required_if=\"foo\")\n    def cli(foo, bar):\n        click.echo(f\"foo={foo} bar={bar}\")\n\n    result = runner.invoke(cli, [])\n    assert result.exit_code == 0\n    assert result.output == \"foo=None bar=None\\n\"\n\n    result = runner.invoke(cli, [\"--foo\", \"test\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--foo\", \"test\", \"--bar\", \"val\"])\n    assert result.exit_code == 0\n    assert result.output == \"foo=test bar=val\\n\"\n\n\ndef test_required_if_option_flag_reference(runner):\n    @click.command()\n    @click.option(\"--foo\", is_flag=True)\n    @click.option(\"--bar\", required_if=\"--foo\")\n    def cli(foo, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [\"--foo\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--foo\", \"--bar\", \"baz\"])\n    assert result.exit_code == 0\n\n\ndef test_required_if_multiple_conditions(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--baz\")\n    @click.option(\"--bar\", required_if=[\"foo\", \"baz\"])\n    def cli(foo, baz, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [])\n    assert result.exit_code == 0\n\n    result = runner.invoke(cli, [\"--foo\", \"a\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--baz\", \"b\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--foo\", \"a\", \"--baz\", \"b\", \"--bar\", \"c\"])\n    assert result.exit_code == 0\n\n\ndef test_required_if_empty_value_ignored(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--bar\", required_if=\"foo\")\n    def cli(foo, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [\"--foo\", \"\"])\n    assert result.exit_code == 0\n\n\ndef test_required_if_optional_when_condition_absent(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--bar\", required_if=\"foo\")\n    def cli(foo, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [])\n    assert result.exit_code == 0\n",
+    "test_path": "tests/test_feature_option_required_if.py",
+    "feature_ids": [
+      "tests/test_feature_option_required_if.py::test_required_if_basic",
+      "tests/test_feature_option_required_if.py::test_required_if_option_flag_reference",
+      "tests/test_feature_option_required_if.py::test_required_if_multiple_conditions",
+      "tests/test_feature_option_required_if.py::test_required_if_empty_value_ignored",
+      "tests/test_feature_option_required_if.py::test_required_if_optional_when_condition_absent"
+    ]
+  },
+  "after": {
+    "instruction": "# Feature: Add `required_if` Parameter to `Option`\n\n## Motivation\nCLI tools often require certain flags or options only when specific parent flags, configuration switches, or interdependent options are supplied. The `required_if` constraint allows developers to declaratively enforce that an option becomes mandatory whenever one or more conditioning parameters are present and non-empty.\n\n## Public Interface\n\n- **`click.Option`**: Accepts a new parameter `required_if`.\n  - `required_if`: `str | cabc.Sequence[str] | None = None`\n    Representing another parameter name, option flag, or sequence of parameter names that conditionally require this option.\n\n## Required Behaviour\n\n1. **Conditional Requirement**: During argument processing and validation in `Command.parse_args()`, if an option with `required_if` is missing, Click checks whether any of the referenced parameters are present and non-empty.\n2. **Resolution of References**: Referenced parameter names may be specified as internal storage names (e.g., `foo`) or option flags (e.g., `--foo`, `-f`).\n3. **Present and Non-Emptiness Check**: A conditioning parameter is considered present and non-empty if its parsed value in `ctx.params` is not `UNSET`, not `None`, not an empty string (`\"\"`), and not an empty collection (`()`, `[]`, `{}`).\n4. **Error Raising**: If any referenced condition parameter is present and non-empty while the target option is missing, Click raises a `MissingParameter` error pointing to the dependent option.\n5. **Optional Fallback**: If none of the conditioning parameters are present or non-empty, the target option remains optional and no error is raised.\n6. **Multiple Conditions**: When `required_if` specifies multiple parameters (as a sequence or list), missing the dependent option when *any* of the conditions are met triggers a `MissingParameter` error.\n\n## Example\n\n```python\nimport click\n\n@click.command()\n@click.option(\"--mode\")\n@click.option(\"--output\", required_if=\"mode\")\ndef cli(mode, output):\n    pass\n```\n\nInvoking `cli --mode json` without `--output` raises a `MissingParameter` error.\n",
+    "patch": "diff --git a/src/click/core.py b/src/click/core.py\nindex e4b6b57..7858158 100644\n--- a/src/click/core.py\n+++ b/src/click/core.py\n@@ -60,6 +60,17 @@ V = t.TypeVar(\"V\")\n _HELP_OPTION_STORAGE_NAME = \"_click_default_help\"\n \n \n+def _resolve_param_name(cmd: Command, ctx: Context, ref: str) -> str:\n+    ref_stripped = ref.lstrip(\"-\").replace(\"-\", \"_\")\n+    for p in cmd.get_params(ctx):\n+        if p.name == ref or p.name == ref_stripped:\n+            return p.name\n+        for opt in (*p.opts, *p.secondary_opts):\n+            if opt == ref or opt.lstrip(\"-\").replace(\"-\", \"_\") == ref_stripped:\n+                return p.name\n+    return ref\n+\n+\n def _complete_visible_commands(\n     ctx: Context, incomplete: str\n ) -> cabc.Iterator[tuple[str, Command]]:\n@@ -1374,6 +1385,20 @@ class Command:\n         for param in iter_params_for_processing(param_order, self.get_params(ctx)):\n             _, args = param.handle_parse_result(ctx, opts, args)\n \n+        for param in self.get_params(ctx):\n+            if isinstance(param, Option) and param.required_if:\n+                if param.value_is_missing(ctx.params.get(param.name, UNSET)):\n+                    for ref in param.required_if:\n+                        real_name = _resolve_param_name(self, ctx, ref)\n+                        ref_val = ctx.params.get(real_name, UNSET)\n+                        if (\n+                            ref_val is not UNSET\n+                            and ref_val is not None\n+                            and ref_val != \"\"\n+                            and (not isinstance(ref_val, (tuple, list, dict, set)) or len(ref_val) > 0)\n+                        ):\n+                            raise MissingParameter(ctx=ctx, param=param)\n+\n         # We now have all parameters' values into `ctx.params`, but the data may contain\n         # the `UNSET` sentinel.\n         # Convert `UNSET` to `None` to ensure that the user doesn't see `UNSET`.\n@@ -2999,8 +3024,17 @@ class Option(Parameter):\n         show_choices: bool = True,\n         show_envvar: bool = False,\n         deprecated: bool | str = False,\n+        required_if: str | cabc.Sequence[str] | None = None,\n         **attrs: t.Any,\n     ) -> None:\n+        if isinstance(required_if, str):\n+            required_if = [required_if]\n+        elif required_if is not None:\n+            required_if = list(required_if)\n+        else:\n+            required_if = []\n+        self.required_if = required_if\n+\n         super().__init__(\n             param_decls,\n             type=type,\n",
+    "test_code": "import pytest\nimport click\n\n\ndef test_required_if_basic(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--bar\", required_if=\"foo\")\n    def cli(foo, bar):\n        click.echo(f\"foo={foo} bar={bar}\")\n\n    result = runner.invoke(cli, [])\n    assert result.exit_code == 0\n    assert result.output == \"foo=None bar=None\\n\"\n\n    result = runner.invoke(cli, [\"--foo\", \"test\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--foo\", \"test\", \"--bar\", \"val\"])\n    assert result.exit_code == 0\n    assert result.output == \"foo=test bar=val\\n\"\n\n\ndef test_required_if_option_flag_reference(runner):\n    @click.command()\n    @click.option(\"--foo\", is_flag=True)\n    @click.option(\"--bar\", required_if=\"--foo\")\n    def cli(foo, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [\"--foo\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--foo\", \"--bar\", \"baz\"])\n    assert result.exit_code == 0\n\n\ndef test_required_if_multiple_conditions(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--baz\")\n    @click.option(\"--bar\", required_if=[\"foo\", \"baz\"])\n    def cli(foo, baz, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [])\n    assert result.exit_code == 0\n\n    result = runner.invoke(cli, [\"--foo\", \"a\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--baz\", \"b\"])\n    assert result.exit_code != 0\n\n    result = runner.invoke(cli, [\"--foo\", \"a\", \"--baz\", \"b\", \"--bar\", \"c\"])\n    assert result.exit_code == 0\n\n\ndef test_required_if_empty_value_ignored(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--bar\", required_if=\"foo\")\n    def cli(foo, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [\"--foo\", \"\"])\n    assert result.exit_code == 0\n\n\ndef test_required_if_optional_when_condition_absent(runner):\n    @click.command()\n    @click.option(\"--foo\")\n    @click.option(\"--bar\", required_if=\"foo\")\n    def cli(foo, bar):\n        click.echo(\"success\")\n\n    result = runner.invoke(cli, [])\n    assert result.exit_code == 0\n",
+    "test_path": "tests/test_feature_option_required_if.py",
+    "feature_ids": [
+      "tests/test_feature_option_required_if.py::test_required_if_basic",
+      "tests/test_feature_option_required_if.py::test_required_if_option_flag_reference",
+      "tests/test_feature_option_required_if.py::test_required_if_multiple_conditions",
+      "tests/test_feature_option_required_if.py::test_required_if_empty_value_ignored",
+      "tests/test_feature_option_required_if.py::test_required_if_optional_when_condition_absent"
+    ]
+  },
+  "review": {
+    "adversaries": {
+      "sab0": {
+        "breaks": "Fails requirement 3 by considering an empty string a non-empty conditioning value (omits the empty string check)."
+      },
+      "sab1": {
+        "breaks": "Fails requirement 2 by failing to resolve option flags or internal names through `_resolve_param_name`, looking up raw reference strings directly in `ctx.params`."
+      },
+      "sab2": {
+        "breaks": "Fails requirement 6 by requiring all conditioning parameters to be present instead of any when `required_if` specifies multiple parameters."
+      },
+      "sab3": {
+        "breaks": "Fails requirement 4 by raising a `BadParameter` exception instead of a `MissingParameter` error when a conditional requirement is violated."
+      }
+    },
+    "solver": [
+      {
+        "attempt": 1,
+        "steps": 20,
+        "solved": false,
+        "feature_tests_passed": "0/5",
+        "regression_ok": false,
+        "patch": "",
+        "trace": [
+          {
+            "tool": "grep",
+            "thought": "I will grep for 'required' in core.py to see how Option handles required parameters.",
+            "args": {
+              "path": "",
+              "pattern": "required",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "src/click/exceptions.py:160:    \"\"\"Raised if click required an option or argument but it was not\nsrc/click/termui.py:515:                     is required.\nsrc/click/_termui_impl.py:98:                raise TypeError(\"iterable or length is required\")\nsrc/click/core.py:1780:                if isinstance(param, Argument) and not param.required:\nsrc/click/core.py:2223:    :param required: controls if "
+          },
+          {
+            "tool": "read",
+            "thought": "Let's read src/click/core.py around Option's __init__ to see how parameters are initialized and validated.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2310",
+              "end": "2350",
+              "replace": ""
+            },
+            "observation": "2310:     secondary_opts: list[str]\n2311:     # `Parameter.type` is annotated in `__init__` to avoid confusing mypy\n2312:     required: bool\n2313:     callback: t.Callable[[Context, Parameter, t.Any], t.Any] | None\n2314:     nargs: int\n2315:     multiple: bool\n2316:     expose_value: bool\n2317:     default: t.Any | t.Callable[[], t.Any] | None\n2318:     _default_explicit: bool\n2319:     is_eager: "
+          },
+          {
+            "tool": "read",
+            "thought": "Let's read `src/click/core.py` where `Option` is initialized and defined.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "3150",
+              "end": "3220",
+              "replace": ""
+            },
+            "observation": "3150:             # input, pass it through unchanged instead of stringifying it.\n3151:             return types.UNPROCESSED\n3152:         return guessed\n3153: \n3154:     def _resolve_lazy_default(self, value: t.Any) -> t.Any:\n3155:         \"\"\"Apply lazy auto-derivations to a default-style value.\n3156: \n3157:         Shared between :meth:`get_default` (the runtime path) and :meth:`to_info_dict`\n315"
+          },
+          {
+            "tool": "grep",
+            "thought": "Find the definition of Option in src/click/core.py to see where to add required_if.",
+            "args": {
+              "path": "",
+              "pattern": "class Option",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "src/click/core.py:2891:class Option(Parameter):\nsrc/click/types.py:1433:class OptionHelpExtra(t.TypedDict, total=False):\n"
+          },
+          {
+            "tool": "read",
+            "thought": "I will read Option.__init__ and around parse_args/full_process_value in core.py to see how options are initialized and validated.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2980",
+              "end": "3070",
+              "replace": ""
+            },
+            "observation": "2980:     show_choices: bool\n2981:     show_envvar: bool\n2982: \n2983:     def __init__(\n2984:         self,\n2985:         param_decls: cabc.Sequence[str] | None = None,\n2986:         show_default: bool | str | None = None,\n2987:         prompt: bool | str = False,\n2988:         confirmation_prompt: bool | str = False,\n2989:         prompt_required: bool = True,\n2990:         hide_input: bool = Fal"
+          },
+          {
+            "tool": "grep",
+            "thought": "Let's search where MissingParameter is raised or how parameters are validated in core.py.",
+            "args": {
+              "path": "",
+              "pattern": "MissingParameter",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "src/click/__init__.py:36:from .exceptions import MissingParameter as MissingParameter\nsrc/click/exceptions.py:159:class MissingParameter(BadParameter):\nsrc/click/core.py:30:from .exceptions import MissingParameter\nsrc/click/core.py:2645:           :exc:`MissingParameter` if it is required.\nsrc/click/core.py:2665:            raise MissingParameter(ctx=ctx, param=self)\ntests/test_arguments.py:265:  "
+          },
+          {
+            "tool": "read",
+            "thought": "I will read src/click/core.py around parse_args and option validation to see where required is checked.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2640",
+              "end": "2680",
+              "replace": ""
+            },
+            "observation": "2640:     def process_value(self, ctx: Context, value: t.Any) -> t.Any:\n2641:         \"\"\"Process the value of this parameter:\n2642: \n2643:         1. Type cast the value using :meth:`type_cast_value`.\n2644:         2. Check if the value is missing (see: :meth:`value_is_missing`), and raise\n2645:            :exc:`MissingParameter` if it is required.\n2646:         3. If a :attr:`callback` is set, ca"
+          },
+          {
+            "tool": "read",
+            "thought": "Read around Option.__init__ and process_value in src/click/core.py to see how parameters are defined and validated.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2980",
+              "end": "3030",
+              "replace": ""
+            },
+            "observation": "2980:     show_choices: bool\n2981:     show_envvar: bool\n2982: \n2983:     def __init__(\n2984:         self,\n2985:         param_decls: cabc.Sequence[str] | None = None,\n2986:         show_default: bool | str | None = None,\n2987:         prompt: bool | str = False,\n2988:         confirmation_prompt: bool | str = False,\n2989:         prompt_required: bool = True,\n2990:         hide_input: bool = Fal"
+          },
+          {
+            "tool": "read",
+            "thought": "Read more about Option and how parameters are parsed and stored in ctx.params.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "3200",
+              "end": "3250",
+              "replace": ""
+            },
+            "observation": "3200:     def to_info_dict(self) -> dict[str, t.Any]:\n3201:         \"\"\"\n3202:         .. versionchanged:: 8.5.0\n3203:             ``default`` and ``flag_value`` reflect the auto-derived values (``False``\n3204:             for unset boolean-flag defaults, ``True`` for unset boolean-flag activation\n3205:             values, etc.) when no explicit value was passed, matching what the function\n3206:   "
+          },
+          {
+            "tool": "grep",
+            "thought": "Let's find parse_args in core.py to see how parameters are parsed and validated.",
+            "args": {
+              "path": "",
+              "pattern": "def parse_args",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "src/click/parser.py:298:    def parse_args(\nsrc/click/core.py:1367:    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:\nsrc/click/core.py:2006:    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:\ntests/test_commands.py:157:        def parse_args(self, ctx, args):\n"
+          },
+          {
+            "tool": "read",
+            "thought": "Read Option initialization and process_value to see where to add required_if logic.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2983",
+              "end": "3058",
+              "replace": ""
+            },
+            "observation": "2983:     def __init__(\n2984:         self,\n2985:         param_decls: cabc.Sequence[str] | None = None,\n2986:         show_default: bool | str | None = None,\n2987:         prompt: bool | str = False,\n2988:         confirmation_prompt: bool | str = False,\n2989:         prompt_required: bool = True,\n2990:         hide_input: bool = False,\n2991:         is_flag: bool | None = None,\n2992:         fla"
+          },
+          {
+            "tool": "grep",
+            "thought": "Search for how parameter names or flags are resolved in core.py",
+            "args": {
+              "path": "",
+              "pattern": "def get_param_by_name",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "(exit 0, no output)"
+          },
+          {
+            "tool": "grep",
+            "thought": "Search for parameter lookup methods in Command.",
+            "args": {
+              "path": "",
+              "pattern": "def get_",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "src/click/_winconsole.py:101:    def get_buffer(obj: Buffer, writable: bool = False) -> Array[c_char]:\nsrc/click/globals.py:13:def get_current_context(silent: t.Literal[False] = False) -> Context: ...\nsrc/click/globals.py:17:def get_current_context(silent: bool = ...) -> Context | None: ...\nsrc/click/globals.py:20:def get_current_context(silent: bool = False) -> Context | None:\nsrc/click/shell_com"
+          },
+          {
+            "tool": "read",
+            "thought": "Read Command.parse_args to see how parameters are parsed and validated.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2180",
+              "end": "2240",
+              "replace": ""
+            },
+            "observation": "2180:             rv = source.get_command(ctx, cmd_name)\n2181: \n2182:             if rv is not None:\n2183:                 if self.chain:\n2184:                     _check_nested_chain(self, cmd_name, rv)\n2185: \n2186:                 return rv\n2187: \n2188:         return None\n2189: \n2190:     def list_commands(self, ctx: Context) -> list[str]:\n2191:         rv: set[str] = set(super().list_commands("
+          },
+          {
+            "tool": "grep",
+            "thought": "I will grep for parse_args in core.py to see where parameters are processed and validated.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "def parse_args",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "src/click/parser.py:298:    def parse_args(\nsrc/click/core.py:1367:    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:\nsrc/click/core.py:2006:    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:\ntests/test_commands.py:157:        def parse_args(self, ctx, args):\n"
+          },
+          {
+            "tool": "read",
+            "thought": "Read Option.__init__ to see where to add the required_if parameter.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2983",
+              "end": "3030",
+              "replace": ""
+            },
+            "observation": "2983:     def __init__(\n2984:         self,\n2985:         param_decls: cabc.Sequence[str] | None = None,\n2986:         show_default: bool | str | None = None,\n2987:         prompt: bool | str = False,\n2988:         confirmation_prompt: bool | str = False,\n2989:         prompt_required: bool = True,\n2990:         hide_input: bool = False,\n2991:         is_flag: bool | None = None,\n2992:         fla"
+          },
+          {
+            "tool": "grep",
+            "thought": "I will check where parameter requirements are checked in core.py.",
+            "args": {
+              "path": "",
+              "pattern": "value_is_missing",
+              "command": "",
+              "start": "1",
+              "end": "1",
+              "replace": ""
+            },
+            "observation": "src/click/core.py:2622:    def value_is_missing(self, value: t.Any) -> bool:\nsrc/click/core.py:2644:        2. Check if the value is missing (see: :meth:`value_is_missing`), and raise\nsrc/click/core.py:2657:        # which `value_is_missing` would not detect.\nsrc/click/core.py:2664:        if self.required and self.value_is_missing(value):\n"
+          },
+          {
+            "tool": "read",
+            "thought": "Let's read value_is_missing and parse_args or where validation happens in core.py.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2610",
+              "end": "2640",
+              "replace": ""
+            },
+            "observation": "2610:                         ).format(nargs=self.nargs, len=len(value)),\n2611:                         ctx=ctx,\n2612:                         param=self,\n2613:                     )\n2614: \n2615:                 return tuple(self.type(x, self, ctx) for x in value)\n2616: \n2617:         if self.multiple:\n2618:             return tuple(convert(x) for x in check_iter(value))\n2619: \n2620:         retur"
+          },
+          {
+            "tool": "read",
+            "thought": "Let's read how parse_args and command parameter processing works in core.py.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "1360",
+              "end": "1420",
+              "replace": ""
+            },
+            "observation": "1360: \n1361:         ctx = self.context_class(self, info_name=info_name, parent=parent, **extra)\n1362: \n1363:         with ctx.scope(cleanup=False):\n1364:             self.parse_args(ctx, args)\n1365:         return ctx\n1366: \n1367:     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:\n1368:         if not args and self.no_args_is_help and not ctx.resilient_parsing:\n1369:           "
+          },
+          {
+            "tool": "read",
+            "thought": "Let's read handle_parse_result in core.py to see how parameters process their parsed values and check for requiredness.",
+            "args": {
+              "path": "src/click/core.py",
+              "pattern": "",
+              "command": "",
+              "start": "2640",
+              "end": "2720",
+              "replace": ""
+            },
+            "observation": "2640:     def process_value(self, ctx: Context, value: t.Any) -> t.Any:\n2641:         \"\"\"Process the value of this parameter:\n2642: \n2643:         1. Type cast the value using :meth:`type_cast_value`.\n2644:         2. Check if the value is missing (see: :meth:`value_is_missing`), and raise\n2645:            :exc:`MissingParameter` if it is required.\n2646:         3. If a :attr:`callback` is set, ca"
+          }
+        ]
+      }
+    ],
+    "critic": [
+      {
+        "verdict": "solver_mistake",
+        "explanation": "The instruction comprehensively specifies all requirements, including reference resolution (internal names or option flags), non-emptiness checks, multiple conditions via sequences, and optional fallbacks. The hidden tests directly validate these specified behaviors, and since the engineer made no changes to implement the feature, this is entirely a solver mistake."
+      }
+    ],
+    "strengthened": {
+      "accepted": false,
+      "valid": false,
+      "equivalent_claimed": []
+    },
+    "judge": {
+      "clarity": 0,
+      "test_fairness": 0,
+      "effort": "15 min - 1 hour",
+      "notes": "The instruction and requirements are very clear and well-specified, outlining all behaviors, types, and edge cases. The tests thoroughly cover the requirements without edge cases or unrealistic expectations."
+    },
+    "mutation_before": {
+      "caught": 9,
+      "total": 13,
+      "survived": [
+        "op02",
+        "op06",
+        "sab3",
+        "shortcut"
+      ]
+    },
+    "mutation_after": {
+      "caught": 9,
+      "total": 13,
+      "survived": [
+        "op02",
+        "op06",
+        "sab3",
+        "shortcut"
+      ],
+      "equivalent": []
+    },
+    "model_calls": [
+      {
+        "role": "saboteur",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 11.4,
+        "tokens_in": 76088,
+        "tokens_out": 3822
+      },
+      {
+        "role": "shortcut",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 3.1,
+        "tokens_in": 37679,
+        "tokens_out": 498
+      },
+      {
+        "role": "strengthener",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 13.4,
+        "tokens_in": 5002,
+        "tokens_out": 5540
+      },
+      {
+        "role": "strengthener",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 10.3,
+        "tokens_in": 6688,
+        "tokens_out": 4597
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.2,
+        "tokens_in": 731,
+        "tokens_out": 112
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.3,
+        "tokens_in": 1815,
+        "tokens_out": 153
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.5,
+        "tokens_in": 2590,
+        "tokens_out": 137
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.6,
+        "tokens_in": 3761,
+        "tokens_out": 120
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.7,
+        "tokens_in": 3842,
+        "tokens_out": 140
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.5,
+        "tokens_in": 5133,
+        "tokens_out": 124
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.7,
+        "tokens_in": 5435,
+        "tokens_out": 163
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.8,
+        "tokens_in": 6187,
+        "tokens_out": 197
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 2.3,
+        "tokens_in": 6947,
+        "tokens_out": 351
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 2.2,
+        "tokens_in": 7885,
+        "tokens_out": 412
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.8,
+        "tokens_in": 8039,
+        "tokens_out": 233
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 2.5,
+        "tokens_in": 9282,
+        "tokens_out": 466
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.9,
+        "tokens_in": 9331,
+        "tokens_out": 102
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.8,
+        "tokens_in": 10630,
+        "tokens_out": 153
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 2.5,
+        "tokens_in": 11627,
+        "tokens_out": 568
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.7,
+        "tokens_in": 11789,
+        "tokens_out": 163
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 3.2,
+        "tokens_in": 12517,
+        "tokens_out": 480
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.9,
+        "tokens_in": 12682,
+        "tokens_out": 135
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 2.5,
+        "tokens_in": 13150,
+        "tokens_out": 445
+      },
+      {
+        "role": "solver",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 2.5,
+        "tokens_in": 14163,
+        "tokens_out": 418
+      },
+      {
+        "role": "critic",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 3.3,
+        "tokens_in": 1275,
+        "tokens_out": 767
+      },
+      {
+        "role": "judge",
+        "model": "gemini-3.5-flash-lite",
+        "seconds": 1.7,
+        "tokens_in": 2174,
+        "tokens_out": 78
+      }
+    ]
+  }
+}

@@ -65,3 +65,42 @@ def test_result_method_chaining():
     result = runner.invoke(cli)
     res = result.assert_success().assert_exit_code(0).assert_output("ping")
     assert res is result
+
+
+def test_result_assert_output_not_found_message():
+    @click.command()
+    def cli():
+        click.echo("hello")
+
+    runner = CliRunner()
+    result = runner.invoke(cli)
+    with pytest.raises(AssertionError) as exc_info:
+        result.assert_output("missing")
+    assert "not found" in str(exc_info.value)
+
+
+def test_result_assert_output_checks_combined_output():
+    @click.command()
+    def cli():
+        click.echo("error output", err=True)
+
+    runner = CliRunner()
+    result = runner.invoke(cli)
+    assert result.assert_output("error output") is result
+
+
+def test_result_assertion_failure_includes_full_details():
+    @click.command()
+    def cli():
+        click.echo("out text")
+        click.echo("err text", err=True)
+        raise ValueError("boom")
+
+    runner = CliRunner()
+    result = runner.invoke(cli)
+    with pytest.raises(AssertionError) as exc_info:
+        result.assert_exit_code(99)
+    msg = str(exc_info.value)
+    assert "stdout:" in msg
+    assert "stderr:" in msg
+    assert "exception:" in msg

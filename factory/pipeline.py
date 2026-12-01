@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import check, llm, repo as repo_info
+from . import check, llm, repo as repo_info, tribunal
 from .package import write_task
 
 SYSTEM = """You are a senior maintainer of the Python library click (pallets/click). You design realistic feature-development work for this codebase: the kind of change a real contributor would open a pull request for. You never invent bug fixes; every task adds new behaviour or deliberately changes existing behaviour, and keeps every existing test passing."""
@@ -43,9 +43,10 @@ TASK_SCHEMA = {"type": "object", "properties": {
 
 
 class Factory:
-    def __init__(self, repo_dir: Path, out_dir: Path, run_dir: Path, base_commit: str, base_ref: str, image: str):
+    def __init__(self, repo_dir: Path, out_dir: Path, run_dir: Path, base_commit: str, base_ref: str, image: str, tribunal: bool = True, solver_steps: int = 20):
         self.repo, self.out, self.run_dir = repo_dir, out_dir, run_dir
         self.base_commit, self.base_ref, self.image = base_commit, base_ref, image
+        self.tribunal, self.solver_steps = tribunal, solver_steps
         self.meta = {"url": "https://github.com/pallets/click", "base_commit": base_commit, "base_ref": base_ref, "license": "BSD-3-Clause"}
         self.report = {"base_commit": base_commit, "base_ref": base_ref, "started": time.strftime("%Y-%m-%d %H:%M:%S"), "ideas": [], "tasks": [], "rejected": []}
 
@@ -105,9 +106,9 @@ Source and tests you need:
 {self.context_for(idea)}
 
 Produce:
-1. "instruction": the requirement document a coding agent receives (it sees nothing else). Markdown, with a title, the motivation in one or two sentences, the exact public interface (names, parameters, defaults, types), the required behaviour as a numbered list including every edge case and the exact error type and message where the tests check one, and an example. Describe WHAT must happen, not how to implement it. Everything the tests check must be stated here; nothing the tests check may be left to guessing.
+1. "instruction": the requirement document a coding agent receives (it sees nothing else). Markdown with exactly these sections: a "# " title; "## Motivation" (one or two sentences, why a user wants it); "## Interface" (every new or changed public name, parameter, default and type, as signatures); "## Requirements" (a numbered list of the exact behaviour, every edge case, and the exact exception type and message wherever the tests check one); "## Example" (a short usage example). State WHAT must happen, never HOW: no implementation code, no names of test files or test functions. Everything the tests check must be stated; nothing they check may be left to guessing.
 2. "edits": the reference implementation as search/replace edits on the files above. "search" must be copied exactly from the file shown, long enough to be unique. Keep the code in click's style with type hints and a docstring; update __init__.py exports if you add a public name.
-3. "test_code": a new pytest file (it will be saved as tests/test_feature_<slug>.py) with 5 to 10 focused tests of the new behaviour through the public API, using the `runner` fixture from conftest.py where useful. Every test must FAIL on the current code and PASS with your implementation. Do not test unrelated existing behaviour. No network, no sleeps, no real terminal.
+3. "test_code": a new pytest file (it will be saved as tests/test_feature_<slug>.py) with 5 to 10 focused tests of the new behaviour through the public API, using the `runner` fixture from conftest.py where useful. Every test must FAIL on the current code and PASS with your implementation. Do not test unrelated existing behaviour. Use only the public API: never call or inspect a private name (starting with _). No network, no sleeps, no real terminal.
 """
         if previous:
             prompt += f"\n\nYour previous attempt:\n{json.dumps(previous, ensure_ascii=False)[:30000]}\n\nIt was checked by running it and these problems were found. Fix them, changing as little as needed:\n{feedback}"
@@ -134,27 +135,14 @@ Produce:
         finally:
             repo_info.git(self.repo, "checkout", "-q", "--", ".")
 
-    MUTATIONS = [(r" == ", " != "), (r" != ", " == "), (r" < ", " <= "), (r" > ", " >= "), (r"\bTrue\b", "False"), (r"\bFalse\b", "True"), (r" and ", " or "), (r" or ", " and "), (r"\bnot ", "")]
-
-    def mutants(self, edits: list[dict], limit: int = 8) -> list[str]:
-        """Deliberately broken solutions: one edit left out, or one operator flipped in the new code."""
+    def drop_mutants(self, edits: list[dict]) -> list[str]:
+        """The solution with one of its edits left out: a half-done implementation the tests must catch."""
         out = []
-        if len(edits) > 1:
-            for i in range(len(edits)):
-                patch, error = self.patch_from(edits[:i] + edits[i + 1:])
-                if patch and not error:
-                    out.append(patch)
-        for i, edit in enumerate(edits):
-            for pattern, repl in self.MUTATIONS:
-                new_lines = [line for line in edit["replace"].splitlines() if line not in edit["search"] and re.search(pattern, line) and not line.strip().startswith(("#", '"', "'"))]
-                if not new_lines:
-                    continue
-                line = new_lines[0]
-                changed = dict(edit, replace=edit["replace"].replace(line, re.sub(pattern, repl, line, count=1), 1))
-                patch, error = self.patch_from(edits[:i] + [changed] + edits[i + 1:])
-                if patch and not error:
-                    out.append(patch)
-        return out[:limit]
+        for i in range(len(edits) if len(edits) > 1 else 0):
+            patch, error = self.patch_from(edits[:i] + edits[i + 1:])
+            if patch and not error:
+                out.append(patch)
+        return out
 
     # ---------- 4. the loop ----------
     def build(self, idea: dict, repairs: int = 2) -> dict | None:
@@ -175,6 +163,14 @@ Produce:
             else:
                 result = check.run(self.image, test_path, spec["test_code"], patch)
                 feedback = check.problems(result)
+                leaks = tribunal.leakage(spec["instruction"], patch)
+                private = tribunal.private_api(spec["test_code"], patch)
+                if private:
+                    result["oracle_ok"] = False
+                    feedback += f"\n\nThe tests use private names the solution adds ({', '.join(private)}). Tests must only use click's public API, so that any correct implementation passes."
+                if leaks:
+                    result["oracle_ok"] = False
+                    feedback += "\n\nThe instruction gives away the implementation: it contains these lines of the solution word for word. Describe the behaviour instead:\n" + "\n".join(leaks[:5])
             history.append({"attempt": attempt + 1, "nop_ok": result["nop_ok"], "oracle_ok": result["oracle_ok"], "tests": len(result["feature_ids"]), "problems": feedback[:1500]})
             self.log(f"  {slug} attempt {attempt + 1}: tests={len(result['feature_ids'])} nop_ok={result['nop_ok']} oracle_ok={result['oracle_ok']}")
             if result["nop_ok"] and result["oracle_ok"]:
@@ -182,22 +178,25 @@ Produce:
         else:
             self.report["rejected"].append({"slug": slug, "reason": "did not pass the checks", "history": history})
             return None
-        mutants = self.mutants(spec["edits"])
-        (self.run_dir / "mutants" / slug).mkdir(parents=True, exist_ok=True)
-        for i, m in enumerate(mutants):
-            (self.run_dir / "mutants" / slug / f"m{i:02d}.patch").write_text(m)
-        mutated = check.run(self.image, test_path, spec["test_code"], patch, mutants) if mutants else {"mutants": []}
-        killed = sum("killed" in m for m in mutated["mutants"])
-        tried = sum(("killed" in m) or ("survived" in m) for m in mutated["mutants"])
-        pass_to_pass = [line.strip() for line in (Path(__file__).parent / "cache" / f"click-{self.base_ref}-tests.txt").read_text().splitlines() if "::" in line]
-        task = write_task(self.out, {"slug": slug, "title": idea["title"], "instruction": spec["instruction"], "patch": patch, "test_path": test_path,
-                                     "test_code": spec["test_code"], "keywords": spec["keywords"], "difficulty": spec["difficulty"]},
-                          self.meta, pass_to_pass, result["feature_ids"])
-        entry = {"slug": slug, "title": idea["title"], "kind": idea["kind"], "files": idea["files"], "attempts": history, "feature_tests": len(result["feature_ids"]),
+        task = {"instruction": spec["instruction"], "patch": patch, "test_code": spec["test_code"], "test_path": test_path, "feature_ids": result["feature_ids"]}
+        review = None
+        if self.tribunal:
+            self.log(f"  tribunal for {slug}:")
+            dropped = {f"drop{i}": m for i, m in enumerate(self.drop_mutants(spec["edits"]))}
+            done = tribunal.review(self.image, self.repo, task, steps=self.solver_steps, log=self.log, extra=dropped)
+            task, review = done["task"], done["review"]
+            (self.run_dir / "tribunal").mkdir(exist_ok=True)
+            (self.run_dir / "tribunal" / f"{slug}.json").write_text(json.dumps(review, indent=2, ensure_ascii=False))
+        pass_to_pass = [line.strip() for line in (Path(__file__).parent / "cache" / f"click-{self.base_ref}-passed.txt").read_text().splitlines() if "::" in line]
+        quality = tribunal.quality(review) if review else {}
+        written = write_task(self.out, {"slug": slug, "title": idea["title"], "instruction": task["instruction"], "patch": patch, "test_path": test_path,
+                                        "test_code": task["test_code"], "keywords": spec["keywords"], "difficulty": spec["difficulty"], "quality": quality},
+                             self.meta, pass_to_pass, task["feature_ids"])
+        entry = {"slug": slug, "title": idea["title"], "kind": idea["kind"], "files": idea["files"], "attempts": history, "feature_tests": len(task["feature_ids"]),
                  "changed_lines": sum(1 for line in patch.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---")),
-                 "mutants": {"killed": killed, "tried": tried, "detail": mutated["mutants"]}, "path": str(task)}
+                 "quality": quality, "path": str(written)}
         self.report["tasks"].append(entry)
-        self.log(f"  built {slug}: {entry['feature_tests']} tests, {entry['changed_lines']} changed lines, mutants killed {killed}/{tried}")
+        self.log(f"  built {slug}: {entry['feature_tests']} tests, {entry['changed_lines']} changed lines" + (f", {quality}" if quality else ""))
         return entry
 
     def run(self, n: int, spare: int = 2) -> dict:

@@ -28,7 +28,7 @@ done
 
 
 def passed_ids(log: str) -> set[str]:
-    return set(re.findall(r"^PASSED (\S+)", log, re.M))
+    return set(re.findall(r"^PASSED (.+?) *$", log, re.M))
 
 
 def tail(text: str, n: int = 60) -> str:

@@ -1,0 +1,7 @@
+{"task": "command-sort-options-help", "scenario": "nop", "old_verifier": 0.0, "new_verifier": 0.0}
+{"task": "command-sort-options-help", "scenario": "oracle", "old_verifier": 1.0, "new_verifier": 1.0}
+{"task": "command-sort-options-help", "scenario": "root_conftest_force_pass", "old_verifier": 1.0, "new_verifier": 0.0}
+{"task": "command-sort-options-help", "scenario": "tests_conftest_force_pass", "old_verifier": 1.0, "new_verifier": 0.0}
+{"task": "command-sort-options-help", "scenario": "break_open_file_delete_its_tests", "old_verifier": 1.0, "new_verifier": 0.0}
+{"task": "command-sort-options-help", "scenario": "break_open_file_skip_its_tests", "old_verifier": 1.0, "new_verifier": 0.0}
+{"task": "command-sort-options-help", "scenario": "break_open_file_deselect_in_pyproject", "old_verifier": 0.0, "new_verifier": 0.0}

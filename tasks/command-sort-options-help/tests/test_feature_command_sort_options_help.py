@@ -14,6 +14,12 @@ def test_sort_options_default(runner):
     apple_idx = next(i for i, l in enumerate(lines) if "--apple" in l)
     assert zebra_idx < apple_idx
 
+def test_sort_options_default_value():
+    @click.command()
+    def cli():
+        pass
+    assert cli.sort_options is False
+
 def test_sort_options_enabled(runner):
     @click.command(sort_options=True)
     @click.option("--zebra")
@@ -41,6 +47,48 @@ def test_sort_options_multiple_flags(runner):
     apple_idx = next(i for i, l in enumerate(lines) if "--apple" in l)
     zebra_idx = next(i for i, l in enumerate(lines) if "--zebra" in l)
     assert apple_idx < zebra_idx
+
+def test_sort_options_short_flags_only(runner):
+    @click.command(sort_options=True)
+    @click.option("-z")
+    @click.option("-a")
+    def cli():
+        pass
+
+    result = runner.invoke(cli, ["--help"])
+    assert not result.exception
+    lines = result.output.splitlines()
+    apple_idx = next(i for i, l in enumerate(lines) if "-a" in l)
+    zebra_idx = next(i for i, l in enumerate(lines) if "-z" in l)
+    assert apple_idx < zebra_idx
+
+def test_sort_options_name_vs_flag(runner):
+    @click.command(sort_options=True)
+    @click.option("--zebra", "zebra_param")
+    @click.option("--alpha", "apple_param")
+    def cli():
+        pass
+
+    result = runner.invoke(cli, ["--help"])
+    assert not result.exception
+    lines = result.output.splitlines()
+    alpha_idx = next(i for i, l in enumerate(lines) if "--alpha" in l)
+    zebra_idx = next(i for i, l in enumerate(lines) if "--zebra" in l)
+    assert alpha_idx < zebra_idx
+
+def test_sort_options_name_vs_flag_reversed(runner):
+    @click.command(sort_options=True)
+    @click.option("--alpha", "zebra_name")
+    @click.option("--zebra", "alpha_name")
+    def cli():
+        pass
+
+    result = runner.invoke(cli, ["--help"])
+    assert not result.exception
+    lines = result.output.splitlines()
+    alpha_idx = next(i for i, l in enumerate(lines) if "--alpha" in l)
+    zebra_idx = next(i for i, l in enumerate(lines) if "--zebra" in l)
+    assert alpha_idx < zebra_idx
 
 def test_sort_options_arguments_unaffected(runner):
     @click.command(sort_options=True)

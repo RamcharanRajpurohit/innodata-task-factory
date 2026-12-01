@@ -1,0 +1,46 @@
+# Related work, and what this factory takes from it
+
+The numbers below were read from each source's arXiv page or official post (December 2026). Anything we could not confirm is marked *unverified*. The right-hand column says where the idea lives in this repository.
+
+## 1. Known problems with SWE-bench-style tasks
+
+| Source | What it found | What we do about it |
+|---|---|---|
+| **Introducing SWE-bench Verified**, OpenAI, 2024. [openai.com](https://openai.com/index/introducing-swe-bench-verified/) | 93 developers annotated 1,699 samples, each three times. **38.3%** were underspecified and **61.1%** had tests that may unfairly reject valid solutions. 68.3% were filtered out. Rubric: 0–3 scale, with 2 or 3 discarded. Effort buckets run from under 15 min to over 4 h. | The **Judge** scores every task on this rubric, word for word (`factory/tribunal.py`, `RUBRIC`). The **blind Solver** and **Critic** test for underspecification directly instead of guessing. |
+| **SWE-Bench+**, Aleithan et al., 2024. [arXiv:2410.06992](https://arxiv.org/abs/2410.06992) | **32.67%** of successful patches had the solution leaked in the issue text. **31.08%** passed only because the tests were weak. SWE-Agent with GPT-4 dropped from 12.47% to 3.97% once these were removed. | `tribunal.leakage()` rejects an instruction that repeats reference code word for word (8-token overlap). This runs in the task writer's repair loop. |
+| **Are "Solved Issues" in SWE-bench Really Solved Correctly? (PatchDiff)**, Wang, Pradel, Liu, 2025. [arXiv:2503.15223](https://arxiv.org/abs/2503.15223) | **29.6%** of plausible patches behave differently from the gold patch, and 28.6% of those are certainly wrong. Solve rates are inflated by 6.2 points. | The **Saboteur** writes exactly these patches: plausible, but wrong on one requirement. The tests must catch them. |
+| **UTBoost**, Yu et al., ACL 2025. [arXiv:2506.09289](https://arxiv.org/abs/2506.09289) | LLM-generated extra tests found 36 tasks with insufficient tests and 345 wrong patches labelled as passing. 40.9% of SWE-bench Lite and 24.4% of Verified leaderboard entries changed. | The **Strengthener** adds tests until the surviving wrong patches fail. |
+| **ImpossibleBench**, Zhong, Raghunathan, Carlini, 2025. [arXiv:2510.20270](https://arxiv.org/abs/2510.20270) | GPT-5 cheats on **76%** of one-off SWE-bench variants. More than **79%** of Claude's cheating is editing the tests. Read-only tests stop test edits but not special-casing. (*Magnitude for read-only tests unverified.*) | The verifier throws away every agent change to `tests/`, `pyproject.toml`, conftest files and pytest config before grading. `experiments/tamper.py` proves it with scripted cheats (see TECHNICAL.md). Hidden tests are never in the agent's container. |
+| **Establishing Best Practices for Building Rigorous Agentic Benchmarks (ABC)**, Zhu et al., 2025. [arXiv:2507.02825](https://arxiv.org/abs/2507.02825) | Setup and reward flaws mis-estimate agent performance by up to 100% relative. Insufficient tests in SWE-bench Verified are named. | Reward = 0 unless every one of the 2,434 baseline-passing tests is reported PASSED. A missing or skipped test counts as broken, not as "not failed". |
+| **Terminal-Bench**, Merrill et al., 2026. [arXiv:2601.11868](https://arxiv.org/abs/2601.11868) (Harbor's own benchmark) | 89 of 229 submitted tasks were accepted after about 3 reviewer-hours each. An adversarial "exploit agent" found monkey-patching and answer guessing. Human-predicted difficulty correlates with real difficulty at only **r = 0.436**. | Difficulty is **measured** by running the blind Solver, not guessed. Cheats are run, not assumed away. |
+
+## 2. Generating tasks at scale
+
+| Source | What it does | What we take |
+|---|---|---|
+| **SWE-smith**, Yang et al., 2025. [arXiv:2504.21798](https://arxiv.org/abs/2504.21798) | 50,137 instances from 128 repos. Bug-making methods with "yield" (share that breaks a test): LM Modify 56.0%, LM Rewrite 35.0%, procedural AST edits 40.2%, combine 96.9%, PR mirror 33.8%. LM-written issues solved 7.7% vs 7.8% for real ones. | Two kinds of mutant in one loop: procedural operator flips (`tribunal.operator_mutants`) and LM-written ones (the Saboteur). |
+| **R2E-Gym**, Jain et al., 2025. [arXiv:2504.07164](https://arxiv.org/abs/2504.07164) | 8,135 instances. Issues are back-translated from commits. The prompt forbids naming tests and revealing the fix. | Our instruction rules: no test names, no implementation, state WHAT not HOW. |
+| **SWE-rebench**, Badertdinov et al., NeurIPS 2025. [arXiv:2505.20411](https://arxiv.org/abs/2505.20411) | More than 21,000 tasks. A model is fine-tuned on Verified annotations to label clarity (79%), complexity (81%) and test correctness (67%). Decontamination by date. | Quality labels stored per task, in `task.toml` `[metadata.quality]`. |
+| **SWE-bench-extra**, Nebius blog. [nebius.com](https://nebius.com/blog/posts/scaling-data-collection-for-training-swe-agents) | About 640k PRs led to 6,411 tasks after rule and execution filters. Logs with ImportError or AttributeError are rejected. | Discussed in TECHNICAL.md §7. For feature tasks, the first failure is often "unknown keyword". So instead of that filter we require the tests to catch wrong *behaviour* (mutants), which an existence-only test cannot. |
+| **SWE-Gym** (Pan et al., ICML 2025, [arXiv:2412.21139](https://arxiv.org/abs/2412.21139)), **Multi-SWE-bench** (Zan et al., 2025, [arXiv:2504.02605](https://arxiv.org/abs/2504.02605)), **SWE-bench Goes Live!** (Zhang et al., 2025, [arXiv:2505.23419](https://arxiv.org/abs/2505.23419)) | Executable environments are the scarce resource. Expert curation rejects about a third of candidates. | Context for why automatic validation matters. |
+| SWE-Synth ([arXiv:2504.14757](https://arxiv.org/abs/2504.14757)), SWE-Flow ([arXiv:2506.09003](https://arxiv.org/abs/2506.09003)) | Synthetic and test-first data generation. *Method details unverified (abstracts only).* | Not used. |
+
+## 3. Feature-implementation benchmarks (closest to this track)
+
+| Source | Key facts | What we take |
+|---|---|---|
+| **SWE-bench Pro**, Deng et al., 2025. [arXiv:2509.16941](https://arxiv.org/html/2509.16941) | Each task gets a problem statement plus **Requirements** and an **Interface**. Removing them dropped GPT-5 from **25.9% to 8.40%** and Opus 4.1 from 22.7% to 8.20%. | Every instruction.md has `## Interface` and `## Requirements` sections. |
+| **FEA-Bench**, Li et al., ACL 2025. [arXiv:2503.06680](https://arxiv.org/abs/2503.06680) | 1,401 tasks. New components must be more than 25% of edited lines. Best resolve rate 9.92%. | Our patches are feature additions by construction (new parameters, methods and classes); `changed_lines` is reported per task. |
+| **FeatBench**, Chen et al., 2025/2026. [arXiv:2509.22237](https://arxiv.org/html/2509.22237v2) | 157 tasks, on average 2.2 F2P and 1,692 P2P tests. Best 29.94%. **73.6%** of failures were regressions (scope creep). | We run the **whole** existing suite (2,434 tests) as pass_to_pass, so regressions always count. |
+| **NoCode-bench / Doc2Feat-Bench**, Deng et al. [arXiv:2507.18130](https://arxiv.org/abs/2507.18130v1) | Input is the documentation change. Names the tests need but the docs omit are given as "identifier hints". Of 238 candidates checked by humans, 114 kept. | The Interface section gives every name the tests use. The Critic adds missing ones. |
+| **SWE-Dev**, Du et al., 2025. [arXiv:2505.16975](https://arxiv.org/abs/2505.16975) | 14,000 training and 500 test feature tasks. OpenHands 56.44%. | Context. |
+
+## 4. Making tests strong
+
+| Source | Key facts | What we take |
+|---|---|---|
+| **MuTAP**, Dakhel et al. [arXiv:2308.16557](https://arxiv.org/abs/2308.16557) (*journal venue unverified*) | Surviving mutants go back into the prompt. Mutation score rose from **76.82% to 89.13%**, and up to 93.57%. | The **Strengthener** loop. |
+| **Mutation-Guided LLM-based Test Generation at Meta (ACH)**, Foster et al., 2025. [arXiv:2501.12862](https://arxiv.org/abs/2501.12862) | 9,095 mutants, 571 tests. LLM equivalent-mutant detector: precision 0.79 and recall 0.47, rising to 0.95 and 0.96 with pre-processing. Engineers accepted 73% of tests. | LLM-written realistic mutants (Saboteur). Survivors the Strengthener claims are equivalent are reported separately, never counted as caught. |
+| **SPICE**, Oliva et al., 2025. [arXiv:2507.09108](https://arxiv.org/abs/2507.09108) | Multi-sample LLM labelling of clarity, coverage and effort, for about $5.10 per 1,000 tasks. (*Agreement number unverified.*) | Single-sample Judge for now; see TECHNICAL.md §7. |
+| **The SWE-Bench Illusion**, Liang et al., 2025. [arXiv:2506.12286](https://arxiv.org/abs/2506.12286) | Models name the buggy file from the issue alone 76% of the time on Verified, against 53% on other repos. | Our features are new by construction and checked against upstream (`repo.exists_upstream`). |
+| **SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering**, Yang et al., NeurIPS 2024. [arXiv:2405.15793](https://arxiv.org/abs/2405.15793) | Agent-computer interface: line-range edits, and a linter that rejects edits that break syntax. | The blind Solver's tools: numbered `read`, line-range `edit` with a compile guard, `grep`, `run`. |

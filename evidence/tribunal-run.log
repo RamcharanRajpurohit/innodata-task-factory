@@ -1,0 +1,38 @@
+- prompt-max-attempts
+    adversaries: 5 (3 operator or dropped-edit, 1 saboteur, 1 shortcut); caught 3/5
+    strengthener: accepted; caught 5/5 (equivalent: 0)
+    solver attempt 1: failed (2/4 new tests, 20 steps)
+    critic: solver_mistake
+    judge: clarity 0, test fairness 0, effort 15 min - 1 hour
+  {'blind_solve': 'failed', 'blind_solve_attempts': 1, 'instruction_revised_by_critic': False, 'mutants_caught': '5/5', 'mutants_caught_before_strengthening': '3/5', 'clarity': 0, 'test_fairness': 0, 'effort': '15 min - 1 hour'}
+- option-required-if
+    adversaries: 13 (8 operator or dropped-edit, 4 saboteur, 1 shortcut); caught 9/13
+    strengthener: not accepted; caught 9/13 (equivalent: 0)
+    solver attempt 1: failed (0/5 new tests, 20 steps)
+    critic: solver_mistake
+    judge: clarity 0, test fairness 0, effort 15 min - 1 hour
+  {'blind_solve': 'failed', 'blind_solve_attempts': 1, 'instruction_revised_by_critic': False, 'mutants_caught': '9/13', 'mutants_caught_before_strengthening': '9/13', 'clarity': 0, 'test_fairness': 0, 'effort': '15 min - 1 hour'}
+- command-sort-options-help
+    adversaries: 11 (6 operator or dropped-edit, 4 saboteur, 1 shortcut); caught 5/11
+    strengthener: accepted; caught 8/10 (equivalent: 1)
+    solver attempt 1: failed (0/9 new tests, 20 steps)
+    critic: instruction_gap
+    solver attempt 2: failed (0/9 new tests, 20 steps)
+    judge: clarity 0, test fairness 0, effort 15 min - 1 hour
+  {'blind_solve': 'failed', 'blind_solve_attempts': 2, 'instruction_revised_by_critic': True, 'mutants_caught': '8/10', 'mutants_caught_before_strengthening': '5/11', 'clarity': 0, 'test_fairness': 0, 'effort': '15 min - 1 hour'}
+- group-default-subcommand
+    adversaries: 13 (9 operator or dropped-edit, 3 saboteur, 1 shortcut); caught 10/13
+    strengthener: accepted; caught 13/13 (equivalent: 0)
+    solver attempt 1: failed (0/8 new tests, 20 steps)
+    critic: solver_mistake
+    judge: clarity 0, test fairness 0, effort 15 min - 1 hour
+  {'blind_solve': 'failed', 'blind_solve_attempts': 1, 'instruction_revised_by_critic': False, 'mutants_caught': '13/13', 'mutants_caught_before_strengthening': '10/13', 'clarity': 0, 'test_fairness': 0, 'effort': '15 min - 1 hour'}
+- result-assertion-helpers
+    adversaries: 8 (3 operator or dropped-edit, 4 saboteur, 1 shortcut); caught 4/8
+    strengthener: accepted; caught 8/8 (equivalent: 0)
+    solver attempt 1: failed (7/8 new tests, 20 steps)
+    critic: instruction_gap
+    solver attempt 2: failed (6/8 new tests, 20 steps)
+    critic: instruction_gap
+    judge: clarity 0, test fairness 0, effort <15 min
+  {'blind_solve': 'failed', 'blind_solve_attempts': 2, 'instruction_revised_by_critic': True, 'mutants_caught': '8/8', 'mutants_caught_before_strengthening': '4/8', 'clarity': 0, 'test_fairness': 0, 'effort': '<15 min'}

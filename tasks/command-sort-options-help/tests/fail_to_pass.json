@@ -1,7 +1,11 @@
 [
  "tests/test_feature_command_sort_options_help.py::test_sort_options_default",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_default_value",
  "tests/test_feature_command_sort_options_help.py::test_sort_options_enabled",
  "tests/test_feature_command_sort_options_help.py::test_sort_options_multiple_flags",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_short_flags_only",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_name_vs_flag",
+ "tests/test_feature_command_sort_options_help.py::test_sort_options_name_vs_flag_reversed",
  "tests/test_feature_command_sort_options_help.py::test_sort_options_arguments_unaffected",
  "tests/test_feature_command_sort_options_help.py::test_sort_options_hidden_options"
 ]
